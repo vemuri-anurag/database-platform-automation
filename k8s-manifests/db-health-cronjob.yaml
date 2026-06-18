@@ -1,0 +1,58 @@
+# Scheduled database health check running every 5 minutes.
+# This runs the db_health_check.py script as a Kubernetes CronJob,
+# so connection pool exhaustion, replication lag, or slow queries
+# are caught automatically on a schedule rather than discovered
+# reactively when users start reporting errors.
+
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-health-check
+  namespace: production
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid   # don't stack runs if a check takes longer than 5m
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: db-health-check
+              image: your-registry/db-health-check:latest
+              command: ["python", "db_health_check.py"]
+              args:
+                - "--host"
+                - "$(DB_HOST)"
+                - "--database"
+                - "$(DB_NAME)"
+              env:
+                - name: DB_HOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-service-db-credentials
+                      key: host
+                - name: DB_NAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-service-db-credentials
+                      key: database
+                - name: DB_USERNAME
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-service-db-credentials
+                      key: username
+                - name: DB_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: platform-service-db-credentials
+                      key: password
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 64Mi
+                limits:
+                  cpu: 200m
+                  memory: 128Mi
